@@ -72,6 +72,64 @@ const server = http.createServer((req, res) => {
             font-family: 'Georgia', serif;
             text-shadow: 0 0 40px rgba(0, 0, 0, 0.15);
         }
+
+        .stock-tracker {
+            margin-top: 30px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+
+        .stock-tracker.visible {
+            opacity: 1;
+        }
+
+        .stock-price {
+            font-size: 20px;
+            font-weight: 300;
+            color: #999;
+            letter-spacing: 2px;
+            font-family: 'Georgia', serif;
+            min-height: 24px;
+            display: flex;
+            align-items: center;
+        }
+
+        .loading-dots {
+            display: inline-flex;
+            gap: 6px;
+            align-items: center;
+        }
+
+        .loading-dot {
+            width: 5px;
+            height: 5px;
+            background: #999;
+            border-radius: 50%;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        .loading-dot:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+
+        .loading-dot:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+
+        @keyframes pulse {
+            0%, 100% { 
+                opacity: 0.2;
+                transform: scale(0.8);
+            }
+            50% { 
+                opacity: 1;
+                transform: scale(1.3);
+            }
+        }
     </style>
 </head>
 <body>
@@ -80,6 +138,15 @@ const server = http.createServer((req, res) => {
     <div class="content">
         <div class="logo-container" id="logoContainer">
             <div class="brand-name">Waff</div>
+        </div>
+        <div class="stock-tracker" id="stockTracker">
+            <div class="stock-price" id="stockPrice">
+                <div class="loading-dots">
+                    <div class="loading-dot"></div>
+                    <div class="loading-dot"></div>
+                    <div class="loading-dot"></div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -234,6 +301,17 @@ const server = http.createServer((req, res) => {
             requestAnimationFrame(updateLogoScale);
         }
 
+        // Stock price tracker - persistent loading
+        const stockTracker = document.getElementById('stockTracker');
+
+        function initializeStockPrice() {
+            // Show loading dots and keep them visible
+            stockTracker.classList.add('visible');
+            
+            // The loading animation continues infinitely
+            // No price is ever displayed
+        }
+
         // Animation loop for branches
         function animate() {
             frameCount++;
@@ -278,6 +356,7 @@ const server = http.createServer((req, res) => {
         createBranches();
         animate();
         updateLogoScale();
+        initializeStockPrice();
 
         // Redraw branches on resize
         window.addEventListener('resize', () => {
