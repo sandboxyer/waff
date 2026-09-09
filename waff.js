@@ -71,10 +71,30 @@ const server = http.createServer((req, res) => {
             text-transform: uppercase;
             font-family: 'Georgia', serif;
             text-shadow: 0 0 40px rgba(0, 0, 0, 0.15);
+            animation: waffLoading 19s ease-in-out infinite;
+        }
+
+        @keyframes waffLoading {
+            0%, 100% {
+                transform: scale(1);
+                opacity: 0.7;
+            }
+            25% {
+                transform: scale(1.04);
+                opacity: 1;
+            }
+            50% {
+                transform: scale(0.97);
+                opacity: 0.85;
+            }
+            75% {
+                transform: scale(1.02);
+                opacity: 1;
+            }
         }
 
         .stock-tracker {
-            margin-top: 30px;
+            margin-top: 20px;
             display: flex;
             flex-direction: column;
             align-items: center;
