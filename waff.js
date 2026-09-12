@@ -71,7 +71,8 @@ const server = http.createServer((req, res) => {
             text-transform: uppercase;
             font-family: 'Georgia', serif;
             text-shadow: 0 0 40px rgba(0, 0, 0, 0.15);
-            animation: waffLoading 19s ease-in-out infinite;
+            animation: waffLoading 300s ease-in-out infinite;
+            will-change: transform;
         }
 
         @keyframes waffLoading {
@@ -80,15 +81,15 @@ const server = http.createServer((req, res) => {
                 opacity: 0.7;
             }
             25% {
-                transform: scale(1.04);
+                transform: scale(1.15);
                 opacity: 1;
             }
             50% {
-                transform: scale(0.97);
+                transform: scale(0.85);
                 opacity: 0.85;
             }
             75% {
-                transform: scale(1.02);
+                transform: scale(1.08);
                 opacity: 1;
             }
         }
@@ -172,7 +173,7 @@ const server = http.createServer((req, res) => {
 
     <script>
         const canvas = document.getElementById('branchCanvas');
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', { alpha: true });
         
         // Resize canvas
         function resizeCanvas() {
@@ -197,6 +198,8 @@ const server = http.createServer((req, res) => {
                 this.lineWidth = 1 + Math.random() * 1.5;
                 this.delay = delay;
                 this.nodeSize = 2 + Math.random() * 2;
+                this.isComplete = false;
+                this.hasDrawnOnce = false;
                 
                 if (depth > 0) {
                     const branches = 2 + Math.floor(Math.random() * 3);
@@ -218,9 +221,13 @@ const server = http.createServer((req, res) => {
             }
 
             update(frameCount) {
+                if (this.isComplete) return;
+                
                 if (frameCount > this.delay * 60) {
                     if (this.growthProgress < 1) {
                         this.growthProgress += this.growthSpeed;
+                    } else {
+                        this.isComplete = true;
                     }
                 }
                 
@@ -229,6 +236,16 @@ const server = http.createServer((req, res) => {
 
             draw(ctx) {
                 if (this.growthProgress <= 0) return;
+                
+                // Skip redrawing completed branches on subsequent frames
+                if (this.isComplete && this.hasDrawnOnce) {
+                    this.children.forEach(child => {
+                        if (child.growthProgress > 0 && !child.hasDrawnOnce) {
+                            child.draw(ctx);
+                        }
+                    });
+                    return;
+                }
                 
                 const currentLength = this.length * this.growthProgress;
                 const endX = this.x + Math.cos(this.angle) * currentLength;
@@ -268,12 +285,19 @@ const server = http.createServer((req, res) => {
                         }
                     });
                 }
+                
+                if (this.isComplete) {
+                    this.hasDrawnOnce = true;
+                }
             }
         }
 
         // Create branches
         let branches = [];
         let frameCount = 0;
+        let staticLayer = null;      // Offscreen canvas for completed branches
+        let staticCtx = null;
+        let needsStaticRebuild = false;
         
         function createBranches() {
             branches = [];
@@ -289,6 +313,42 @@ const server = http.createServer((req, res) => {
                 branches.push(new Branch(x, y, angle, depth, length, delay));
             }
         }
+        
+        // Check if all top-level branches and their children are complete
+        function allBranchesComplete() {
+            for (let i = 0; i < branches.length; i++) {
+                if (!branches[i].isComplete) return false;
+            }
+            return true;
+        }
+        
+        // Bake completed branches into the static layer
+        function bakeCompletedBranches() {
+            if (!staticLayer) {
+                staticLayer = document.createElement('canvas');
+                staticCtx = staticLayer.getContext('2d');
+            }
+            
+            if (staticLayer.width !== canvas.width || staticLayer.height !== canvas.height) {
+                staticLayer.width = canvas.width;
+                staticLayer.height = canvas.height;
+            }
+            
+            // Draw all branches that have grown onto the static layer
+            staticCtx.clearRect(0, 0, staticLayer.width, staticLayer.height);
+            staticCtx.save();
+            staticCtx.filter = 'blur(3px)';
+            
+            branches.forEach(branch => {
+                // Force a full draw by temporarily resetting the hasDrawnOnce flag
+                const wasDrawn = branch.hasDrawnOnce;
+                branch.hasDrawnOnce = false;
+                branch.draw(staticCtx);
+                branch.hasDrawnOnce = wasDrawn;
+            });
+            
+            staticCtx.restore();
+        }
 
         // Logo animation - extremely slow breathing effect
         const logoContainer = document.getElementById('logoContainer');
@@ -296,21 +356,23 @@ const server = http.createServer((req, res) => {
         let currentScale = 1;
         let scaleVelocity = 0;
         let lastTargetChange = Date.now();
-        let nextTargetChangeIn = 8000 + Math.random() * 12000; // 8-20 seconds
+        // Change target every 60-120 seconds for very slow, almost imperceptible drift
+        let nextTargetChangeIn = 60000 + Math.random() * 60000;
 
         function updateLogoScale() {
             const now = Date.now();
             
-            // Change target scale randomly every 8-20 seconds
+            // Change target scale randomly every 60-120 seconds
             if (now - lastTargetChange > nextTargetChangeIn) {
-                targetScale = 0.93 + Math.random() * 0.14; // 0.93 to 1.07
+                // Wide range over long time: 0.75 to 1.35 - visually changes completely over minutes
+                targetScale = 0.75 + Math.random() * 0.6;
                 lastTargetChange = now;
-                nextTargetChangeIn = 8000 + Math.random() * 12000;
+                nextTargetChangeIn = 60000 + Math.random() * 60000;
             }
             
-            // Very smooth spring-like interpolation
-            const springForce = 0.0003;
-            const damping = 0.92;
+            // Very smooth spring-like interpolation - lower force for slower drift
+            const springForce = 0.00005;
+            const damping = 0.96;
             const acceleration = (targetScale - currentScale) * springForce;
             scaleVelocity = (scaleVelocity + acceleration) * damping;
             currentScale += scaleVelocity;
@@ -335,16 +397,30 @@ const server = http.createServer((req, res) => {
         // Animation loop for branches
         function animate() {
             frameCount++;
+            
+            // If all branches are complete, bake them into the static layer
+            if (allBranchesComplete() && !needsStaticRebuild) {
+                bakeCompletedBranches();
+            }
+            
+            // Clear the main canvas
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             
-            // Apply subtle blur to entire canvas
+            // Draw the baked static layer first (completed branches)
+            if (staticLayer && staticLayer.width > 0) {
+                ctx.drawImage(staticLayer, 0, 0);
+            }
+            
+            // Draw only the still-growing branches on top
             ctx.save();
             ctx.filter = 'blur(3px)';
             
-            // Update and draw branches
             branches.forEach(branch => {
                 branch.update(frameCount);
-                branch.draw(ctx);
+                // Only draw branches that are still growing
+                if (!branch.isComplete || !branch.hasDrawnOnce) {
+                    branch.draw(ctx);
+                }
             });
             
             ctx.restore();
@@ -352,7 +428,7 @@ const server = http.createServer((req, res) => {
             // Regenerate branches periodically to keep animation going
             if (frameCount % 600 === 0) { // Every ~10 seconds
                 // Add new branches without removing old ones
-                const numNewBranches = 5 + Math.floor(Math.random() * 10);
+                const numNewBranches = 3 + Math.floor(Math.random() * 6);
                 for (let i = 0; i < numNewBranches; i++) {
                     const x = Math.random() * canvas.width;
                     const y = Math.random() * canvas.height;
@@ -363,9 +439,15 @@ const server = http.createServer((req, res) => {
                     branches.push(new Branch(x, y, angle, depth, length, delay));
                 }
                 
+                // Rebuild static layer with all accumulated completed branches,
+                // then prune oldest branches to prevent unbounded memory growth
+                bakeCompletedBranches();
+                
                 // Remove old branches if too many
-                if (branches.length > 100) {
-                    branches = branches.slice(-80);
+                if (branches.length > 60) {
+                    branches = branches.slice(-40);
+                    // Rebuild static layer after pruning
+                    bakeCompletedBranches();
                 }
             }
             
@@ -383,6 +465,11 @@ const server = http.createServer((req, res) => {
             resizeCanvas();
             createBranches();
             frameCount = 0;
+            // Invalidate static layer on resize
+            if (staticLayer) {
+                staticLayer.width = canvas.width;
+                staticLayer.height = canvas.height;
+            }
         });
     </script>
 </body>
